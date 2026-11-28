@@ -1196,12 +1196,12 @@ void showAbout(OverlayDialogManager dialogManager) {
         Text('Version: $version'),
         InkWell(
             onTap: () async {
-              const url = 'https://salamifar.ir';
+              const url = 'https://notaris.ir';
               await launchUrl(Uri.parse(url));
             },
             child: Padding(
               padding: EdgeInsets.symmetric(vertical: 8),
-              child: Text('salamifar.ir',
+              child: Text('notaris.ir',
                   style: TextStyle(
                     decoration: TextDecoration.underline,
                   )),

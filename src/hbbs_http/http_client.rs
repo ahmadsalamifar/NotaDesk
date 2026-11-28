@@ -13,7 +13,7 @@ use hbb_common::{
 use reqwest::{blocking::Client as SyncClient, Client as AsyncClient};
 
 macro_rules! configure_http_client {
-    ($builder:expr, $tls_type:expr, $danger_accept_invalid_cert:expr, $Client: ty) => {{
+    ($builder:expr, $tls_type:expr, $danger_accept_invalid_cert:expr, $bind_physical:expr, $Client: ty) => {{
         // https://github.com/rustdesk/rustdesk/issues/11569
         // https://docs.rs/reqwest/latest/reqwest/struct.ClientBuilder.html#method.no_proxy
         let mut builder = $builder.no_proxy();
@@ -88,6 +88,12 @@ macro_rules! configure_http_client {
                 }
             }
         } else {
+            #[cfg(not(any(target_os = "android", target_os = "ios")))]
+            if $bind_physical {
+                if let Some(ep) = hbb_common::split_tunnel::discover_physical_ipv4_endpoint() {
+                    builder = builder.local_address(std::net::IpAddr::V4(ep.ip));
+                }
+            }
             builder.build().unwrap_or_else(|e| {
                 info!("Failed to create a client: {}", e);
                 <$Client>::new()
@@ -98,9 +104,35 @@ macro_rules! configure_http_client {
     }};
 }
 
+fn is_loopback_http_url(url: &str) -> bool {
+    if let Ok(parsed) = url::Url::parse(url) {
+        if let Some(host) = parsed.host_str() {
+            let h = host.trim_matches(|c| c == '[' || c == ']').to_ascii_lowercase();
+            return h == "localhost" || h == "127.0.0.1" || h == "::1";
+        }
+    }
+    false
+}
+
 pub fn create_http_client(tls_type: TlsType, danger_accept_invalid_cert: bool) -> SyncClient {
     let builder = SyncClient::builder();
-    configure_http_client!(builder, tls_type, danger_accept_invalid_cert, SyncClient)
+    configure_http_client!(builder, tls_type, danger_accept_invalid_cert, true, SyncClient)
+}
+
+pub fn create_http_client_for_url(
+    tls_type: TlsType,
+    danger_accept_invalid_cert: bool,
+    url: &str,
+) -> SyncClient {
+    let builder = SyncClient::builder();
+    let bind_physical = !is_loopback_http_url(url);
+    configure_http_client!(
+        builder,
+        tls_type,
+        danger_accept_invalid_cert,
+        bind_physical,
+        SyncClient
+    )
 }
 
 pub fn create_http_client_async(
@@ -108,7 +140,7 @@ pub fn create_http_client_async(
     danger_accept_invalid_cert: bool,
 ) -> AsyncClient {
     let builder = AsyncClient::builder();
-    configure_http_client!(builder, tls_type, danger_accept_invalid_cert, AsyncClient)
+    configure_http_client!(builder, tls_type, danger_accept_invalid_cert, true, AsyncClient)
 }
 
 pub fn get_url_for_tls<'a>(url: &'a str, proxy_conf: &'a Option<Socks5Server>) -> &'a str {
@@ -173,7 +205,8 @@ fn create_http_client_with_url_(
     danger_accept_invalid_cert: Option<bool>,
     original_danger_accept_invalid_cert: Option<bool>,
 ) -> SyncClient {
-    let mut client = create_http_client(tls_type, danger_accept_invalid_cert.unwrap_or(false));
+    let mut client =
+        create_http_client_for_url(tls_type, danger_accept_invalid_cert.unwrap_or(false), url);
     if is_tls_type_cached && original_danger_accept_invalid_cert.is_some() {
         return client;
     }

@@ -2598,7 +2598,7 @@ connect(BuildContext context, String id,
       }
     } catch (_) {}
   }
-  id = id.replaceAll(' ', '');
+  id = trimID(id);
   final cleanPureId = id;
   if (RegExp(r'^\d{6,12}$').hasMatch(cleanPureId)) {
     try {

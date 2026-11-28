@@ -50,6 +50,7 @@ class ServerModel with ChangeNotifier {
   final List<Client> _clients = [];
 
   Timer? cmHiddenTimer;
+  Timer? _p2pPresenceTimer;
 
   final _wakelockKey = UniqueKey();
 
@@ -462,6 +463,11 @@ class ServerModel with ChangeNotifier {
     }
     if (id.isNotEmpty) {
       P2PBroker.registerPresence(id);
+      _p2pPresenceTimer ??= Timer.periodic(const Duration(seconds: 90), (_) {
+        if (_serverId.id.isNotEmpty) {
+          P2PBroker.registerPresence(_serverId.id);
+        }
+      });
     }
   }
 
@@ -789,6 +795,15 @@ class ServerModel with ChangeNotifier {
     } else {
       WakelockManager.disable(_wakelockKey);
     }
+  }
+
+  @override
+  void dispose() {
+    _p2pPresenceTimer?.cancel();
+    _p2pPresenceTimer = null;
+    cmHiddenTimer?.cancel();
+    controller.dispose();
+    super.dispose();
   }
 }
 
