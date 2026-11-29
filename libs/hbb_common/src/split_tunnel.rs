@@ -223,9 +223,19 @@ fn discover_physical_ipv4_endpoint_uncached() -> Option<PhysicalEndpoint> {
         }
     }
 
-    best_with_gateway
+    let chosen = best_with_gateway
         .or(best_without_gateway)
-        .map(|(_, ep)| ep)
+        .map(|(_, ep)| ep);
+    if let Some(ep) = chosen {
+        log::info!(
+            "Split-tunnel selected physical IPv4 endpoint: {} (if_index={})",
+            ep.ip,
+            ep.if_index
+        );
+    } else {
+        log::warn!("Split-tunnel could not find an active physical IPv4 adapter");
+    }
+    chosen
 }
 
 #[cfg(target_os = "windows")]
@@ -390,10 +400,14 @@ pub async fn resolve_host_bypassing_vpn(target: &str) -> ResultType<Vec<SocketAd
     }
 
     if resolved.is_empty() {
+        log::warn!("Split-tunnel physical DNS failed for {host}; falling back to OS lookup_host");
         if let Ok(addrs) = tokio::net::lookup_host(target).await {
             for addr in addrs {
                 match addr.ip() {
-                    IpAddr::V4(ip) if is_fake_or_apipa_ipv4(ip) => continue,
+                    IpAddr::V4(ip) if is_fake_or_apipa_ipv4(ip) => {
+                        log::warn!("Split-tunnel rejected FakeIP/APIPA from OS DNS: {ip}");
+                        continue;
+                    }
                     _ => resolved.push(addr),
                 }
             }
@@ -408,9 +422,11 @@ pub async fn resolve_host_bypassing_vpn(target: &str) -> ResultType<Vec<SocketAd
     }
 
     if resolved.is_empty() {
+        log::error!("Split-tunnel failed to resolve {target} (no non-FakeIP addresses)");
         anyhow::bail!("Failed to resolve {target} (no non-FakeIP addresses)");
     }
 
+    log::info!("Split-tunnel resolved {target} -> {:?}", resolved);
     Ok(resolved)
 }
 

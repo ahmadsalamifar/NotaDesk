@@ -133,25 +133,70 @@ impl FramedStream {
             None
         };
 
+        let mut attempt_errors: Vec<String> = Vec::new();
         for remote_addr in addrs {
             if let Some(ep) = physical_ep {
                 if crate::split_tunnel::is_non_loopback_ipv4(remote_addr).is_some() {
-                    if let Ok(socket) = TcpSocket::new_v4() {
-                        socket.set_reuseaddr(true).ok();
-                        if crate::split_tunnel::bind_tcp_socket_to_physical(&socket, ep).is_ok() {
-                            let physical_timeout = ms_timeout.min(1800);
-                            if let Ok(Ok(stream)) =
-                                super::timeout(physical_timeout, socket.connect(remote_addr)).await
-                            {
-                                stream.set_nodelay(true).ok();
-                                let addr = stream.local_addr()?;
-                                return Ok(Self(
-                                    Framed::new(DynTcpStream(Box::new(stream)), BytesCodec::new()),
-                                    addr,
-                                    None,
-                                    0,
-                                ));
+                    match TcpSocket::new_v4() {
+                        Ok(socket) => {
+                            socket.set_reuseaddr(true).ok();
+                            match crate::split_tunnel::bind_tcp_socket_to_physical(&socket, ep) {
+                                Ok(()) => {
+                                    let physical_timeout = ms_timeout.min(1800);
+                                    match super::timeout(physical_timeout, socket.connect(remote_addr))
+                                        .await
+                                    {
+                                        Ok(Ok(stream)) => {
+                                            stream.set_nodelay(true).ok();
+                                            let addr = stream.local_addr()?;
+                                            log::info!(
+                                                "TCP connected to {} via physical {} (local {})",
+                                                remote_addr,
+                                                ep.ip,
+                                                addr
+                                            );
+                                            return Ok(Self(
+                                                Framed::new(
+                                                    DynTcpStream(Box::new(stream)),
+                                                    BytesCodec::new(),
+                                                ),
+                                                addr,
+                                                None,
+                                                0,
+                                            ));
+                                        }
+                                        Ok(Err(e)) => {
+                                            let msg = format!(
+                                                "{} via physical {}: {}",
+                                                remote_addr, ep.ip, e
+                                            );
+                                            log::warn!("TCP connect attempt failed: {msg}");
+                                            attempt_errors.push(msg);
+                                        }
+                                        Err(_) => {
+                                            let msg = format!(
+                                                "{} via physical {}: timeout({}ms)",
+                                                remote_addr, ep.ip, physical_timeout
+                                            );
+                                            log::warn!("TCP connect attempt failed: {msg}");
+                                            attempt_errors.push(msg);
+                                        }
+                                    }
+                                }
+                                Err(e) => {
+                                    let msg = format!(
+                                        "{} bind physical {} failed: {}",
+                                        remote_addr, ep.ip, e
+                                    );
+                                    log::warn!("TCP bind failed: {msg}");
+                                    attempt_errors.push(msg);
+                                }
                             }
+                        }
+                        Err(e) => {
+                            let msg = format!("{} TcpSocket::new_v4 failed: {}", remote_addr, e);
+                            log::warn!("{msg}");
+                            attempt_errors.push(msg);
                         }
                     }
                 }
@@ -162,22 +207,51 @@ impl FramedStream {
             } else {
                 crate::config::Config::get_any_listen_addr(remote_addr.is_ipv4())
             };
-            if let Ok(socket) = new_socket(local, true) {
-                if let Ok(Ok(stream)) =
-                    super::timeout(ms_timeout, socket.connect(remote_addr)).await
-                {
-                    stream.set_nodelay(true).ok();
-                    let addr = stream.local_addr()?;
-                    return Ok(Self(
-                        Framed::new(DynTcpStream(Box::new(stream)), BytesCodec::new()),
-                        addr,
-                        None,
-                        0,
-                    ));
+            match new_socket(local, true) {
+                Ok(socket) => match super::timeout(ms_timeout, socket.connect(remote_addr)).await {
+                    Ok(Ok(stream)) => {
+                        stream.set_nodelay(true).ok();
+                        let addr = stream.local_addr()?;
+                        log::info!(
+                            "TCP connected to {} via default {} (local {})",
+                            remote_addr,
+                            local,
+                            addr
+                        );
+                        return Ok(Self(
+                            Framed::new(DynTcpStream(Box::new(stream)), BytesCodec::new()),
+                            addr,
+                            None,
+                            0,
+                        ));
+                    }
+                    Ok(Err(e)) => {
+                        let msg = format!("{} via default {}: {}", remote_addr, local, e);
+                        log::warn!("TCP connect attempt failed: {msg}");
+                        attempt_errors.push(msg);
+                    }
+                    Err(_) => {
+                        let msg = format!(
+                            "{} via default {}: timeout({}ms)",
+                            remote_addr, local, ms_timeout
+                        );
+                        log::warn!("TCP connect attempt failed: {msg}");
+                        attempt_errors.push(msg);
+                    }
+                },
+                Err(e) => {
+                    let msg = format!("{} new_socket({}) failed: {}", remote_addr, local, e);
+                    log::warn!("{msg}");
+                    attempt_errors.push(msg);
                 }
             }
         }
-        bail!(format!("Failed to connect to {target_str}"));
+        let detail = if attempt_errors.is_empty() {
+            "no resolved addresses".to_string()
+        } else {
+            attempt_errors.join("; ")
+        };
+        bail!(format!("Failed to connect to {target_str} ({detail})"));
     }
 
     pub async fn connect<'t, T>(

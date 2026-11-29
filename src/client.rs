@@ -390,6 +390,7 @@ impl Client {
         interface.update_received(false);
         match Self::_start(peer, key, token, conn_type, interface.clone()).await {
             Err(err) => {
+                log::error!("Connection start failed for peer {}: {:?}", peer, err);
                 let err_str = err.to_string();
                 if err_str.starts_with("Failed") {
                     bail!(err_str + ": Please try later");
