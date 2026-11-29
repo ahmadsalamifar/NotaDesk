@@ -182,7 +182,7 @@ jobs:
 
       - name: Create GitHub Release
         if: ${{ github.event_name == 'push' || inputs.create_release == true }}
-        uses: softprops/action-gh-release@3bb1273993c8aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           name: "NotaDesk ${{ inputs.release_tag || steps.sync_ver.outputs.tag }}"
           tag_name: ${{ inputs.release_tag || steps.sync_ver.outputs.tag }}
