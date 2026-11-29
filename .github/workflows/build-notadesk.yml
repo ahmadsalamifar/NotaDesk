@@ -8,9 +8,9 @@ on:
         type: boolean
         default: true
       release_tag:
-        description: 'Release Tag'
+        description: 'Release Tag (leave empty to use v<VERSION>)'
         type: string
-        default: 'v1.0.4'
+        default: ''
   push:
     branches:
       - master
@@ -20,7 +20,6 @@ env:
   RUST_VERSION: "1.75"
   LLVM_VERSION: "15.0.6"
   FLUTTER_VERSION: "3.24.5"
-  VERSION: "1.0.4"
   VCPKG_COMMIT_ID: "9e593bb18ea69cc5095e012465dcd675a822ed0d"
   VCPKG_CMAKE_VERSION: "4.3.0"
 
@@ -48,6 +47,10 @@ jobs:
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           submodules: recursive
+
+      - name: Sync NotaDesk Version from VERSION
+        id: sync_ver
+        run: python3 ./scripts/sync_version.py
 
       - name: Configure NotaDesk Default Server & Branding
         shell: pwsh
@@ -177,8 +180,8 @@ jobs:
         if: ${{ inputs.create_release != false }}
         uses: softprops/action-gh-release@de2c0eb89ae2a093876385947365aca7b0e5f844 # v1
         with:
-          name: "NotaDesk ${{ inputs.release_tag || 'v1.0.4' }}"
-          tag_name: ${{ inputs.release_tag || 'v1.0.4' }}
+          name: "NotaDesk ${{ inputs.release_tag || steps.sync_ver.outputs.tag }}"
+          tag_name: ${{ inputs.release_tag || steps.sync_ver.outputs.tag }}
           files: ./Output/NotaDesk.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
