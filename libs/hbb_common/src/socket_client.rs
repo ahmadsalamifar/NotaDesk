@@ -229,7 +229,7 @@ async fn test_target(target: &str) -> ResultType<SocketAddr> {
                     if let Ok(socket) = tokio::net::TcpSocket::new_v4() {
                         if crate::split_tunnel::bind_tcp_socket_to_physical(&socket, ep).is_ok() {
                             if let Ok(Ok(s)) =
-                                super::timeout(1000, socket.connect(*candidate)).await
+                                super::timeout(800, socket.connect(*candidate)).await
                             {
                                 if let Ok(addr) = s.peer_addr() {
                                     return Ok(addr);

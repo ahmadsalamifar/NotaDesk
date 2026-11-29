@@ -632,6 +632,23 @@ impl Config {
             id_valid = true;
             store = true;
         }
+        if !id_valid || !config.key_confirmed {
+            if let Some((legacy_id, legacy_cfg)) = Self::load_legacy_identity() {
+                if !id_valid || config.id != legacy_id {
+                    log::info!("Migrating legacy 9-digit ID and keypair into NotaDesk config");
+                    config.id = legacy_id;
+                    config.enc_id = legacy_cfg.enc_id;
+                    config.key_pair = legacy_cfg.key_pair;
+                    config.key_confirmed = legacy_cfg.key_confirmed;
+                    if config.password.is_empty() && !legacy_cfg.password.is_empty() {
+                        config.password = legacy_cfg.password;
+                        config.salt = legacy_cfg.salt;
+                    }
+                    id_valid = true;
+                    store = true;
+                }
+            }
+        }
         if !id_valid {
             log::warn!("ID is invalid, generating new one");
             for _ in 0..3 {
@@ -734,6 +751,52 @@ impl Config {
 
     pub fn file() -> PathBuf {
         Self::file_("")
+    }
+
+    #[cfg(all(not(test), not(any(target_os = "android", target_os = "ios"))))]
+    fn load_legacy_identity() -> Option<(String, Config)> {
+        #[cfg(not(target_os = "macos"))]
+        let org = "".to_owned();
+        #[cfg(target_os = "macos")]
+        let org = ORG.read().unwrap().clone();
+
+        for legacy_app in ["DeskNegar", "RustDesk"] {
+            let Some(project) = directories_next::ProjectDirs::from("", &org, legacy_app) else {
+                continue;
+            };
+            let mut path = patch(project.config_dir().to_path_buf());
+            path.push(legacy_app);
+            let toml_path = Self::with_extension(path);
+            if !toml_path.is_file() {
+                continue;
+            }
+            let Ok(text) = std::fs::read_to_string(&toml_path) else {
+                continue;
+            };
+            let Ok(mut legacy) = toml::from_str::<Config>(&text) else {
+                continue;
+            };
+            if legacy.key_pair.0.is_empty() || legacy.key_pair.1.is_empty() {
+                continue;
+            }
+            let (dec_id, encrypted, _) =
+                decrypt_str_or_original(&legacy.enc_id, PASSWORD_ENC_VERSION);
+            let resolved_id = if encrypted && !dec_id.is_empty() {
+                dec_id
+            } else if !legacy.id.is_empty() {
+                legacy.id.clone()
+            } else {
+                continue;
+            };
+            let _ = Self::validate_or_decrypt_permanent_password_storage(&mut legacy);
+            return Some((resolved_id, legacy));
+        }
+        None
+    }
+
+    #[cfg(any(test, target_os = "android", target_os = "ios"))]
+    fn load_legacy_identity() -> Option<(String, Config)> {
+        None
     }
 
     fn file_(suffix: &str) -> PathBuf {

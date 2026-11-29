@@ -139,8 +139,9 @@ impl FramedStream {
                     if let Ok(socket) = TcpSocket::new_v4() {
                         socket.set_reuseaddr(true).ok();
                         if crate::split_tunnel::bind_tcp_socket_to_physical(&socket, ep).is_ok() {
+                            let physical_timeout = ms_timeout.min(1800);
                             if let Ok(Ok(stream)) =
-                                super::timeout(ms_timeout, socket.connect(remote_addr)).await
+                                super::timeout(physical_timeout, socket.connect(remote_addr)).await
                             {
                                 stream.set_nodelay(true).ok();
                                 let addr = stream.local_addr()?;
